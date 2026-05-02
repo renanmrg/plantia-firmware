@@ -63,7 +63,7 @@ void state_machine_run(void)
                 ESP_LOGI(TAG, "=== WIFI CONNECT ===");
                 nvs_manager_get_wifi_credentials(ssid, sizeof(ssid), password, sizeof(password));
                 ESP_LOGI(TAG, "Read from NVS — SSID: '%s' pass len: %d", ssid, strlen(password));
-                if (wifi_manager_connect("MRG", "nico230512") == ESP_OK) {
+                if (wifi_manager_connect(ssid, password) == ESP_OK) {
                     state = STATE_BOOT_NOTIFY;
                 } else {
                     ESP_LOGE(TAG, "Wi-Fi failed, retrying in 10s...");

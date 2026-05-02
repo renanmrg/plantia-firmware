@@ -72,7 +72,7 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
     strlcpy((char *)wifi_config.sta.password, password, sizeof(wifi_config.sta.password));
 
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
-    vTaskDelay(pdMS_TO_TICKS(2000)); // aguarda hardware estabilizar
+    vTaskDelay(pdMS_TO_TICKS(200)); // aguarda hardware estabilizar
     ESP_ERROR_CHECK(esp_wifi_connect());
 
     // Aguarda resultado com timeout de 15s

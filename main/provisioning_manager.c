@@ -100,26 +100,19 @@ static int gatt_svr_chr_access(uint16_t conn_handle, uint16_t attr_handle,
     const ble_uuid_t *uuid = ctxt->chr->uuid;
     int rc;
 
-    
     if (ble_uuid_cmp(uuid, &gatt_svr_chr_ssid_uuid.u) == 0) {
         if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
             uint16_t len = 0;
             rc = gatt_svr_chr_write(ctxt->om, 1, sizeof(s_ssid) - 1, s_ssid, &len);
-            // Adiciona aqui:
-            ESP_LOGI(TAG, "SSID received len=%d hex:", len);
-            for (int i = 0; i < len; i++) {
-                ESP_LOGI(TAG, "  s_ssid[%d] = 0x%02x ('%c')", i, (uint8_t)s_ssid[i],
-                         (s_ssid[i] >= 32 && s_ssid[i] < 127) ? s_ssid[i] : '.');
-            }
+            s_ssid[len] = '\0';
+            ESP_LOGI(TAG, "SSID received: %s", s_ssid);
             return rc;
         }
     } else if (ble_uuid_cmp(uuid, &gatt_svr_chr_pass_uuid.u) == 0) {
         if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
-            char raw[128] = {0};
             uint16_t len = 0;
-            rc = gatt_svr_chr_write(ctxt->om, 0, sizeof(raw) - 1, raw, &len);
-            raw[len] = '\0';
-            base64_decode(raw, s_password, sizeof(s_password));
+            rc = gatt_svr_chr_write(ctxt->om, 0, sizeof(s_password) - 1, s_password, &len);
+            s_password[len] = '\0';
             ESP_LOGI(TAG, "Password received — len: %d", (int)strlen(s_password));
             xEventGroupSetBits(s_prov_event_group, PROV_DONE_BIT);
             return rc;
@@ -128,16 +121,6 @@ static int gatt_svr_chr_access(uint16_t conn_handle, uint16_t attr_handle,
         if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
             rc = os_mbuf_append(ctxt->om, s_status_val, s_status_val_len);
             return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
-        }
-    }
-    else if (ble_uuid_cmp(uuid, &gatt_svr_chr_pass_uuid.u) == 0) {
-        if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
-            uint16_t len = 0;
-            rc = gatt_svr_chr_write(ctxt->om, 0, sizeof(s_password) - 1, s_password, &len);
-            s_password[len] = '\0';
-            ESP_LOGI(TAG, "Password received — len: %d value: '%s'", len, s_password);
-            xEventGroupSetBits(s_prov_event_group, PROV_DONE_BIT);
-            return rc;
         }
     }
     return BLE_ATT_ERR_UNLIKELY;
