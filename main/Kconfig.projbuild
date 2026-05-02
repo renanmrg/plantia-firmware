@@ -1,0 +1,29 @@
+menu "PlantIA Configuration"
+
+    config PLANTIA_API_BASE_URL
+        string "API Base URL"
+        default "http://16.54.41.201:3000"
+        help
+            URL base da API PlantIA, sem barra no final.
+
+    config PLANTIA_CAPTURE_INTERVAL_MS
+        int "Capture interval (ms)"
+        default 60000
+        range 5000 3600000
+        help
+            Intervalo entre capturas em milissegundos. Mínimo 5s, máximo 1h.
+
+    config PLANTIA_BLE_PROV_SERVICE_NAME
+        string "BLE Provisioning service name"
+        default "PLANTIA"
+        help
+            Prefixo do nome BLE anunciado durante o provisionamento.
+            Os últimos 3 bytes do MAC serão adicionados automaticamente.
+
+    config PLANTIA_BLE_PROV_POP
+        string "BLE Provisioning proof of possession"
+        default "plantia123"
+        help
+            String de segurança usada durante o provisionamento BLE.
+
+endmenu

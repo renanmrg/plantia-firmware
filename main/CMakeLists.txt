@@ -1,0 +1,25 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "nvs_manager.c"
+        "wifi_manager.c"
+        "provisioning_manager.c"
+        "boot_manager.c"
+        "camera_manager.c"
+        "upload_manager.c"
+        "state_machine.c"
+        "battery_manager.c"
+        "sleep_manager.c"
+    INCLUDE_DIRS "."
+    REQUIRES
+        nvs_flash
+        esp_wifi
+        esp_event
+        bt
+        esp_adc
+        driver
+        esp_netif
+        lwip
+    PRIV_REQUIRES
+        esp_http_client
+)
