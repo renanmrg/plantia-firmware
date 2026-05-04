@@ -28,7 +28,7 @@ esp_err_t upload_manager_send(camera_fb_t *fb)
     char part_header[256];
     snprintf(part_header, sizeof(part_header),
              "--%s\r\n"
-             "Content-Disposition: form-data; name=\"file\"; filename=\"capture.jpg\"\r\n"
+             "Content-Disposition: form-data; name=\"image\"; filename=\"capture.jpg\"\r\n"
              "Content-Type: image/jpeg\r\n\r\n",
              MULTIPART_BOUNDARY);
 
@@ -46,6 +46,7 @@ esp_err_t upload_manager_send(camera_fb_t *fb)
     esp_http_client_config_t config = {
         .url    = url,
         .method = HTTP_METHOD_POST,
+        .timeout_ms = 30000,  // 30 segundos
     };
 
     esp_http_client_handle_t client = esp_http_client_init(&config);
@@ -71,6 +72,27 @@ esp_err_t upload_manager_send(camera_fb_t *fb)
     // Lê a resposta
     int content_length = esp_http_client_fetch_headers(client);
     int status = esp_http_client_get_status_code(client);
+
+    // Lê o body da resposta para ver o erro
+    char response_body[512] = {0};
+int read_len = (content_length > 0 && content_length < (int)sizeof(response_body))
+    ? content_length
+    : 0;
+
+    if (read_len > 0) {
+        esp_http_client_read(client, response_body, read_len);
+        ESP_LOGW(TAG, "Response body: %s", response_body);
+    } else if (content_length > 0) {
+        // Drena o body para não travar o fechamento da conexão
+        char drain[128];
+        int remaining = content_length;
+        while (remaining > 0) {
+            int to_read = remaining < sizeof(drain) ? remaining : sizeof(drain);
+            int read = esp_http_client_read(client, drain, to_read);
+            if (read <= 0) break;
+            remaining -= read;
+        }
+    }
 
     if (status == 201) {
         ESP_LOGI(TAG, "Upload OK — serial: %s, image: %zu bytes", serial, fb->len);

@@ -44,32 +44,15 @@ static const ble_uuid128_t gatt_svr_chr_status_uuid =
     BLE_UUID128_INIT(0x03, 0x90, 0x34, 0x12, 0x34, 0x12, 0x34, 0x12,
                      0x34, 0x12, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12);
 
+static const ble_uuid128_t gatt_svr_chr_serial_uuid =
+    BLE_UUID128_INIT(0x04, 0x90, 0x34, 0x12, 0x34, 0x12, 0x34, 0x12,
+                     0x34, 0x12, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12);
+
+static char s_serial[13] = {0};
+
 static uint8_t s_status_val[16] = "waiting";
 static uint16_t s_status_val_len = 7;
 static uint16_t s_status_handle = 0;
-
-static const char base64_table[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-static int base64_decode(const char *src, char *dst, int dst_len)
-{
-    int i = 0, j = 0;
-    unsigned char buf[4];
-    int len = strlen(src);
-
-    while (i < len) {
-        int k;
-        for (k = 0; k < 4 && i < len; k++, i++) {
-            char *p = strchr(base64_table, src[i]);
-            buf[k] = p ? (p - base64_table) : 0;
-            if (src[i] == '=') buf[k] = 0;
-        }
-        if (j < dst_len - 1) dst[j++] = (buf[0] << 2) | (buf[1] >> 4);
-        if (j < dst_len - 1) dst[j++] = (buf[1] << 4) | (buf[2] >> 2);
-        if (j < dst_len - 1) dst[j++] = (buf[2] << 6) | buf[3];
-    }
-    dst[j] = '\0';
-    return j;
-}
 
 static int gatt_svr_chr_write(struct os_mbuf *om, uint16_t min_len,
                                uint16_t max_len, char *dst, uint16_t *len)
@@ -123,6 +106,12 @@ static int gatt_svr_chr_access(uint16_t conn_handle, uint16_t attr_handle,
             return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
         }
     }
+    else if (ble_uuid_cmp(uuid, &gatt_svr_chr_serial_uuid.u) == 0) {
+        if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
+            rc = os_mbuf_append(ctxt->om, s_serial, strlen(s_serial));
+            return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+        }
+    }
     return BLE_ATT_ERR_UNLIKELY;
 }
 
@@ -147,6 +136,11 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] = {
                 .val_handle = &s_status_handle,
                 .flags      = BLE_GATT_CHR_F_READ,
             },
+            {
+                .uuid      = &gatt_svr_chr_serial_uuid.u,
+                .access_cb = gatt_svr_chr_access,
+                .flags     = BLE_GATT_CHR_F_READ,
+            },
             { 0 }
         },
     },
@@ -156,13 +150,13 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] = {
 static void ble_advertise(void)
 {
     // Monta nome com sufixo do MAC: PLANTIA_XXYYZZ
-    uint8_t mac[6];
-    esp_wifi_get_mac(WIFI_IF_STA, mac);
     char device_name[32];
     snprintf(device_name, sizeof(device_name), "%s_%02X%02X%02X",
              CONFIG_PLANTIA_BLE_PROV_SERVICE_NAME,
-             mac[3], mac[4], mac[5]);
-
+             // Últimos 3 bytes do serial já preenchido
+             (uint8_t)strtol((char[]){s_serial[6],s_serial[7],0}, NULL, 16),
+             (uint8_t)strtol((char[]){s_serial[8],s_serial[9],0}, NULL, 16),
+             (uint8_t)strtol((char[]){s_serial[10],s_serial[11],0}, NULL, 16));
     ble_svc_gap_device_name_set(device_name);
 
     struct ble_gap_adv_params adv_params = {0};
@@ -201,6 +195,11 @@ bool provisioning_manager_is_provisioned(void)
 esp_err_t provisioning_manager_start(void)
 {
     s_prov_event_group = xEventGroupCreate();
+
+    uint8_t mac[6];
+    esp_wifi_get_mac(WIFI_IF_STA, mac);
+    snprintf(s_serial, sizeof(s_serial), "%02x%02x%02x%02x%02x%02x",
+             mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
 
     nimble_port_init();
     ble_svc_gap_init();

@@ -46,8 +46,8 @@ esp_err_t camera_manager_init(void)
         .ledc_channel = LEDC_CHANNEL_0,
 
         .pixel_format = PIXFORMAT_JPEG,
-        .frame_size   = FRAMESIZE_VGA,   // 640x480 — bom equilíbrio qualidade/tamanho
-        .jpeg_quality = 12,              // 0-63, menor = melhor qualidade
+        .frame_size   = FRAMESIZE_SVGA,   // 640x480 — bom equilíbrio qualidade/tamanho
+        .jpeg_quality = 10,              // 0-63, menor = melhor qualidade
         .fb_count     = 1,
         .fb_location  = CAMERA_FB_IN_PSRAM,
         .grab_mode    = CAMERA_GRAB_WHEN_EMPTY,
@@ -58,6 +58,23 @@ esp_err_t camera_manager_init(void)
         ESP_LOGE(TAG, "Camera init failed: %s", esp_err_to_name(ret));
     } else {
         ESP_LOGI(TAG, "Camera initialized — VGA JPEG");
+
+        // Ajustes de imagem para OV3660
+        sensor_t *s = esp_camera_sensor_get();
+        if (s != NULL) {
+            s->set_whitebal(s, 1);
+            s->set_awb_gain(s, 1);
+            s->set_wb_mode(s, 2); // modo "cloudy" tende a corrigir o verde no OV3660
+            s->set_exposure_ctrl(s, 1);
+            s->set_aec2(s, 1);
+            s->set_gain_ctrl(s, 1);
+            
+            s->set_colorbar(s, 0);
+            s->set_special_effect(s, 0); // sem efeitos especiais
+            s->set_saturation(s, 0);     // saturação normal
+            s->set_brightness(s, 0);     // brilho normal
+            s->set_contrast(s, 0);       // contraste normal
+        }
     }
     return ret;
 }
