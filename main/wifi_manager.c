@@ -82,6 +82,7 @@ esp_err_t wifi_manager_connect(const char *ssid, const char *password)
                                            pdMS_TO_TICKS(15000));
 
     if (bits & WIFI_CONNECTED_BIT) {
+        esp_wifi_set_ps(WIFI_PS_NONE);  // ← adicionar aqui
         return ESP_OK;
     }
 

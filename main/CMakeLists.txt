@@ -10,6 +10,7 @@ idf_component_register(
         "state_machine.c"
         "battery_manager.c"
         "sleep_manager.c"
+        "stream_manager.c"
     INCLUDE_DIRS "."
     REQUIRES
         nvs_flash
@@ -20,6 +21,7 @@ idf_component_register(
         driver
         esp_netif
         lwip
+        esp_http_server
     PRIV_REQUIRES
         esp_http_client
 )

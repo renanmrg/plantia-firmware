@@ -1,5 +1,6 @@
 #include "camera_manager.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
 
 static const char *TAG = "camera_manager";
 
@@ -93,4 +94,17 @@ camera_fb_t *camera_manager_capture(void)
 void camera_manager_return_fb(camera_fb_t *fb)
 {
     esp_camera_fb_return(fb);
+}
+
+void camera_manager_deinit(void)
+{
+    sensor_t *s = esp_camera_sensor_get();
+    if (s != NULL) {
+        // Software power down — registrador 0x3008 bit 6 = 1
+        s->set_reg(s, 0x3008, 0x40, 0x40);
+        vTaskDelay(pdMS_TO_TICKS(20));
+        ESP_LOGI(TAG, "Camera in software power down");
+    }
+    esp_camera_deinit();
+    ESP_LOGI(TAG, "Camera deinitialized");
 }

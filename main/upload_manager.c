@@ -11,7 +11,7 @@ static const char *TAG = "upload_manager";
 // Boundary fixo para o multipart
 #define MULTIPART_BOUNDARY "----PlantIABoundary"
 
-esp_err_t upload_manager_send(camera_fb_t *fb)
+upload_result_t upload_manager_send(camera_fb_t *fb)
 {
     // Gera o serial
     uint8_t mac[6];
@@ -75,7 +75,7 @@ esp_err_t upload_manager_send(camera_fb_t *fb)
 
     // Lê o body da resposta para ver o erro
     char response_body[512] = {0};
-int read_len = (content_length > 0 && content_length < (int)sizeof(response_body))
+    int read_len = (content_length > 0 && content_length < (int)sizeof(response_body))
     ? content_length
     : 0;
 
@@ -95,10 +95,14 @@ int read_len = (content_length > 0 && content_length < (int)sizeof(response_body
     }
 
     if (status == 201) {
-        ESP_LOGI(TAG, "Upload OK — serial: %s, image: %zu bytes", serial, fb->len);
+        ESP_LOGI(TAG, "Upload OK");
+        ret = UPLOAD_OK;
+    } else if (status == 403 || status == 404) {
+        ESP_LOGW(TAG, "Upload returned HTTP %d — device not linked yet", status);
+        ret = UPLOAD_RETRY;
     } else {
-        ESP_LOGW(TAG, "Upload returned HTTP %d (content-length: %d)", status, content_length);
-        ret = ESP_FAIL;
+        ESP_LOGW(TAG, "Upload returned HTTP %d", status);
+        ret = UPLOAD_FAIL;
     }
 
 cleanup:

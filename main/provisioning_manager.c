@@ -13,6 +13,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include "esp_wifi.h"
+#include "wifi_manager.h"
+#include "stream_manager.h"
+#include "esp_netif.h"
 
 static const char *TAG = "provisioning_manager";
 
@@ -48,7 +51,12 @@ static const ble_uuid128_t gatt_svr_chr_serial_uuid =
     BLE_UUID128_INIT(0x04, 0x90, 0x34, 0x12, 0x34, 0x12, 0x34, 0x12,
                      0x34, 0x12, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12);
 
+static const ble_uuid128_t gatt_svr_chr_ip_uuid =
+    BLE_UUID128_INIT(0x05, 0x90, 0x34, 0x12, 0x34, 0x12, 0x34, 0x12,
+                     0x34, 0x12, 0x34, 0x12, 0x78, 0x56, 0x34, 0x12);
+
 static char s_serial[13] = {0};
+static char s_ip[16] = {0};
 
 static uint8_t s_status_val[16] = "waiting";
 static uint16_t s_status_val_len = 7;
@@ -112,6 +120,26 @@ static int gatt_svr_chr_access(uint16_t conn_handle, uint16_t attr_handle,
             return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
         }
     }
+    else if (ble_uuid_cmp(uuid, &gatt_svr_chr_status_uuid.u) == 0) {
+        if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
+            rc = os_mbuf_append(ctxt->om, s_status_val, s_status_val_len);
+            return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+        }
+        if (ctxt->op == BLE_GATT_ACCESS_OP_WRITE_CHR) {
+            uint16_t len = 0;
+            rc = gatt_svr_chr_write(ctxt->om, 1, sizeof(s_status_val) - 1,
+                                    (char *)s_status_val, &len);
+            s_status_val_len = len;
+            ESP_LOGI(TAG, "Status written by app: %.*s", len, s_status_val);
+            return rc;
+        }
+    }
+    else if (ble_uuid_cmp(uuid, &gatt_svr_chr_ip_uuid.u) == 0) {
+        if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
+            rc = os_mbuf_append(ctxt->om, s_ip, strlen(s_ip));
+            return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+        }
+    }
     return BLE_ATT_ERR_UNLIKELY;
 }
 
@@ -134,10 +162,15 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] = {
                 .uuid       = &gatt_svr_chr_status_uuid.u,
                 .access_cb  = gatt_svr_chr_access,
                 .val_handle = &s_status_handle,
-                .flags      = BLE_GATT_CHR_F_READ,
+                .flags      = BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_WRITE,
             },
             {
                 .uuid      = &gatt_svr_chr_serial_uuid.u,
+                .access_cb = gatt_svr_chr_access,
+                .flags     = BLE_GATT_CHR_F_READ,
+            },
+            {
+                .uuid      = &gatt_svr_chr_ip_uuid.u,
                 .access_cb = gatt_svr_chr_access,
                 .flags     = BLE_GATT_CHR_F_READ,
             },
@@ -207,31 +240,71 @@ esp_err_t provisioning_manager_start(void)
     ble_gatts_count_cfg(gatt_svr_svcs);
     ble_gatts_add_svcs(gatt_svr_svcs);
     ble_hs_cfg.sync_cb = ble_on_sync;
-
     nimble_port_freertos_init(nimble_host_task);
 
-    ESP_LOGI(TAG, "Waiting for Wi-Fi credentials via BLE...");
-    xEventGroupWaitBits(s_prov_event_group, PROV_DONE_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
+    while (1) {
+        // Reseta status e aguarda novas credenciais via BLE
+        memcpy(s_status_val, "waiting", 7);
+        s_status_val_len = 7;
+        s_ssid[0] = '\0';
+        s_password[0] = '\0';
+        xEventGroupClearBits(s_prov_event_group, PROV_DONE_BIT);
 
-    // Log aqui para ver se s_ssid ainda está intacto
-    ESP_LOGI(TAG, "After wait — SSID: '%s' len: %d", s_ssid, (int)strlen(s_ssid));
+        ESP_LOGI(TAG, "Waiting for Wi-Fi credentials via BLE...");
+        xEventGroupWaitBits(s_prov_event_group, PROV_DONE_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
 
-    // Salva credenciais no NVS
-    esp_err_t ret = nvs_manager_set_wifi_credentials(s_ssid, s_password);
-    if (ret == ESP_OK) {
-        ESP_LOGI(TAG, "Credentials saved — SSID: %s", s_ssid);
-        memcpy(s_status_val, "connected", 9);
-        s_status_val_len = 9;
-    } else {
-        memcpy(s_status_val, "failed", 6);
-        s_status_val_len = 6;
+        ESP_LOGI(TAG, "After wait — SSID: '%s' len: %d", s_ssid, (int)strlen(s_ssid));
+        ESP_LOGI(TAG, "Testing Wi-Fi credentials...");
+
+        esp_err_t wifi_ret = wifi_manager_connect(s_ssid, s_password);
+
+        if (wifi_ret == ESP_OK) {
+            // Grava credenciais PRIMEIRO
+            nvs_manager_set_wifi_credentials(s_ssid, s_password);
+            ESP_LOGI(TAG, "Credentials saved — SSID: %s", s_ssid);
+
+            // Pega o IP local ← ADICIONAR AQUI
+            esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+            if (netif) {
+                esp_netif_ip_info_t ip_info;
+                if (esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
+                    snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&ip_info.ip));
+                    ESP_LOGI(TAG, "IP: %s", s_ip);
+                }
+            }
+
+            // Sobe o stream com o IP correto
+            stream_manager_start(s_ip);
+            memcpy(s_status_val, "connected", 9);
+            s_status_val_len = 9;
+
+            // Aguarda confirmação
+            TickType_t start = xTaskGetTickCount();
+            while (xTaskGetTickCount() - start < pdMS_TO_TICKS(300000)) {
+                if (stream_manager_client_done()) {
+                    ESP_LOGI(TAG, "Posicionamento confirmado");
+                    break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(500));
+            }
+
+            stream_manager_stop();
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            break;
+        }
+        else {
+            // Falhou — sinaliza e volta ao início do loop para nova tentativa
+            ESP_LOGW(TAG, "Wi-Fi connection failed — waiting for new credentials");
+            memcpy(s_status_val, "failed", 6);
+            s_status_val_len = 6;
+            // Aguarda app ler o status antes de resetar
+            vTaskDelay(pdMS_TO_TICKS(3000));
+            // Continua o loop — BLE ainda ativo
+        }
     }
 
-    // Aguarda app ler o status
-    vTaskDelay(pdMS_TO_TICKS(3000));
-
     nimble_port_stop();
-    return ret;
+    return ESP_OK;
 }
 
 void provisioning_manager_deinit(void)

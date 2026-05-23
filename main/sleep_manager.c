@@ -6,11 +6,14 @@
 #include "freertos/task.h"
 #include <time.h>
 #include <sys/time.h>
+#include "camera_manager.h"
+#include "esp_wifi.h"
+#include "driver/gpio.h"
 
 static const char *TAG = "sleep_manager";
 
 #define NTP_SERVER          "pool.ntp.org"
-#define TARGET_HOUR         8   // 08h00
+#define TARGET_HOUR         10   // 08h00
 #define NTP_TIMEOUT_MS      10000
 
 static bool s_time_synced = false;
@@ -47,6 +50,10 @@ esp_err_t sleep_manager_sync_time(void)
 
 void sleep_manager_sleep_until_8am(void)
 {
+    // Define fuso horário Brasil (UTC-3, sem horário de verão)
+    setenv("TZ", "BRT+3", 1);
+    tzset();
+
     time_t now;
     struct tm timeinfo;
     time(&now);
@@ -71,5 +78,17 @@ void sleep_manager_sleep_until_8am(void)
 
     uint64_t sleep_us = (uint64_t)sleep_seconds * 1000000ULL;
     esp_sleep_enable_timer_wakeup(sleep_us);
+    camera_manager_deinit();
+
+    // Desliga Wi-Fi
+    esp_wifi_stop();
+    esp_wifi_deinit();
+
+    // Garante GPIOs em LOW
+    gpio_set_level(GPIO_NUM_3, 0);
+
+    // Isola todos os GPIOs para não drenar corrente
+    esp_sleep_config_gpio_isolate();
+    esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_OFF);
     esp_deep_sleep_start();
 }

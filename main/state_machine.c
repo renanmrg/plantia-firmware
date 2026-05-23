@@ -10,6 +10,9 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "stream_manager.h"
+#include "esp_netif.h"
+#include "esp_system.h"
 
 static const char *TAG = "state_machine";
 
@@ -18,6 +21,7 @@ typedef enum {
     STATE_PROVISIONING,
     STATE_WIFI_CONNECT,
     STATE_BOOT_NOTIFY,
+    STATE_STREAM,
     STATE_CAPTURE,
     STATE_UPLOAD,
     STATE_SLEEP,
@@ -30,6 +34,9 @@ void state_machine_run(void)
     camera_fb_t *fb = NULL;
     char ssid[64] = {0};
     char password[64] = {0};
+
+    esp_reset_reason_t reset_reason  = esp_reset_reason();
+    ESP_LOGI(TAG, "Reset reason: %d", reset_reason);
 
     while (1) {
         switch (state) {
@@ -75,6 +82,44 @@ void state_machine_run(void)
             case STATE_BOOT_NOTIFY:
                 ESP_LOGI(TAG, "=== BOOT NOTIFY ===");
                 boot_manager_notify();
+                if (reset_reason == ESP_RST_DEEPSLEEP || 
+                    reset_reason == ESP_RST_SW ||
+                    reset_reason == ESP_RST_USB) {
+                    state = STATE_CAPTURE;
+                } else {
+                    state = STATE_STREAM;
+                }
+            break;
+
+            case STATE_STREAM:
+                ESP_LOGI(TAG, "=== STREAM ===");
+                {
+                    // Pega o IP local
+                    char local_ip[16] = {0};
+                    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+                    if (netif) {
+                        esp_netif_ip_info_t ip_info;
+                        if (esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
+                            snprintf(local_ip, sizeof(local_ip), IPSTR, IP2STR(&ip_info.ip));
+                        }
+                    }
+
+                    stream_manager_start(local_ip);
+                    ESP_LOGI(TAG, "Stream ativo por 2 minutos...");
+
+                    // Aguarda /done ou timeout de 2 minutos
+                    TickType_t start = xTaskGetTickCount();
+                    while (xTaskGetTickCount() - start < pdMS_TO_TICKS(120000)) {
+                        if (stream_manager_client_done()) {
+                            ESP_LOGI(TAG, "Posicionamento confirmado");
+                            break;
+                        }
+                        vTaskDelay(pdMS_TO_TICKS(500));
+                    }
+
+                    stream_manager_stop();
+                    ESP_LOGI(TAG, "Stream encerrado");
+                }
                 state = STATE_CAPTURE;
                 break;
 
@@ -91,18 +136,26 @@ void state_machine_run(void)
 
             case STATE_UPLOAD:
                 ESP_LOGI(TAG, "=== UPLOAD ===");
-                if (upload_manager_send(fb) != ESP_OK) {
-                    ESP_LOGW(TAG, "Upload failed");
-                    if (!wifi_manager_is_connected()) {
-                        state = STATE_WIFI_CONNECT;
-                        camera_manager_return_fb(fb);
-                        fb = NULL;
-                        break;
-                    }
-                }
+                upload_result_t result = upload_manager_send(fb);
                 camera_manager_return_fb(fb);
                 fb = NULL;
-                state = STATE_SLEEP;
+
+                if (result == UPLOAD_OK) {
+                    state = STATE_SLEEP;
+                } else if (result == UPLOAD_RETRY) {
+                    ESP_LOGW(TAG, "Device not linked — retrying in 60s");
+                    vTaskDelay(pdMS_TO_TICKS(60000));
+                    state = STATE_CAPTURE; // captura nova foto e tenta de novo
+                } else {
+                    // Erro de rede
+                    if (!wifi_manager_is_connected()) {
+                        state = STATE_WIFI_CONNECT;
+                    } else {
+                        ESP_LOGW(TAG, "Upload failed — retrying in 60s");
+                        vTaskDelay(pdMS_TO_TICKS(60000));
+                        state = STATE_CAPTURE;
+                    }
+                }
                 break;
 
             case STATE_SLEEP:

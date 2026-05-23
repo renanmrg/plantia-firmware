@@ -6,6 +6,7 @@
 #include "esp_wifi.h"
 #include <stdio.h>
 #include <string.h>
+#include "esp_netif.h"
 
 static const char *TAG = "boot_manager";
 
@@ -22,6 +23,16 @@ esp_err_t boot_manager_notify(void)
     battery_info_t bat = {0};
     battery_manager_read(&bat);
 
+    // Pega o IP local
+    char local_ip[16] = {0};
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    if (netif) {
+        esp_netif_ip_info_t ip_info;
+        if (esp_netif_get_ip_info(netif, &ip_info) == ESP_OK) {
+            snprintf(local_ip, sizeof(local_ip), IPSTR, IP2STR(&ip_info.ip));
+        }
+    }
+
     // Monta o JSON
     char body[512];
     snprintf(body, sizeof(body),
@@ -29,12 +40,14 @@ esp_err_t boot_manager_notify(void)
              "\"firmwareVersion\":\"%s\","
              "\"hardwareVersion\":\"%s\","
              "\"batteryLevel\":%d,"
-             "\"isCharging\":%s}",
+             "\"isCharging\":%s,"
+             "\"localIp\":\"%s\"}",
              serial,
              PLANTIA_FIRMWARE_VERSION,
              PLANTIA_HARDWARE_VERSION,
              bat.level,
-             bat.is_charging ? "true" : "false");
+             bat.is_charging ? "true" : "false",
+             local_ip);
 
     // Monta a URL
     char url[128];
