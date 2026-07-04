@@ -34,6 +34,7 @@ void state_machine_run(void)
     camera_fb_t *fb = NULL;
     char ssid[64] = {0};
     char password[64] = {0};
+    uint8_t retry_count = 0;
 
     esp_reset_reason_t reset_reason  = esp_reset_reason();
     ESP_LOGI(TAG, "Reset reason: %d", reset_reason);
@@ -125,6 +126,11 @@ void state_machine_run(void)
 
             case STATE_CAPTURE:
                 ESP_LOGI(TAG, "=== CAPTURE ===");
+                if (retry_count >= MAX_RETRIES) {
+                    ESP_LOGW(TAG, "Max retries reached — going to sleep");
+                    state = STATE_SLEEP;
+                    break;
+                }
                 fb = camera_manager_capture();
                 if (fb != NULL) {
                     state = STATE_UPLOAD;
@@ -142,6 +148,11 @@ void state_machine_run(void)
 
                 if (result == UPLOAD_OK) {
                     state = STATE_SLEEP;
+                }
+                else if (result == UPLOAD_FAIL) {
+                    retry_count++;
+                    vTaskDelay(pdMS_TO_TICKS(60000));
+                    state = STATE_CAPTURE;
                 } else if (result == UPLOAD_RETRY) {
                     ESP_LOGW(TAG, "Device not linked — retrying in 60s");
                     vTaskDelay(pdMS_TO_TICKS(60000));

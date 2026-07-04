@@ -12,3 +12,5 @@
 #define NVS_NAMESPACE               "plantia"
 #define NVS_KEY_WIFI_SSID           "wifi_ssid"
 #define NVS_KEY_WIFI_PASS           "wifi_pass"
+
+#define MAX_RETRIES                 3

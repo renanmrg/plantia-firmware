@@ -13,7 +13,7 @@
 static const char *TAG = "sleep_manager";
 
 #define NTP_SERVER          "pool.ntp.org"
-#define TARGET_HOUR         10   // 08h00
+#define TARGET_HOUR         8   // 08h00
 #define NTP_TIMEOUT_MS      10000
 
 static bool s_time_synced = false;

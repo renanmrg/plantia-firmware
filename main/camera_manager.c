@@ -72,9 +72,10 @@ esp_err_t camera_manager_init(void)
             
             s->set_colorbar(s, 0);
             s->set_special_effect(s, 0); // sem efeitos especiais
-            s->set_saturation(s, 0);     // saturação normal
-            s->set_brightness(s, 0);     // brilho normal
-            s->set_contrast(s, 0);       // contraste normal
+            s->set_saturation(s, -1);     // saturação normal
+            s->set_brightness(s, -1);     // brilho normal
+            s->set_contrast(s, 1);       // contraste normal
+            s->set_sharpness(s, 1);      // +1 — nitidez
         }
     }
     return ret;
